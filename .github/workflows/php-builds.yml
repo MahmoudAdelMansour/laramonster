@@ -90,13 +90,33 @@ jobs:
           curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o spc "$SPC/${{ matrix.target.spc }}"
           chmod +x spc
           ./spc --version
+          # spc's doctor fetches musl from musl.libc.org only, which goes down
+          # for hours at a time. Hand it the same file (checked against the
+          # official sha256) from Debian/Ubuntu's mirrors, locked the way
+          # spc's downloader would.
+          if [ "$RUNNER_OS" = Linux ]; then
+            mkdir -p downloads
+            for u in https://deb.debian.org/debian/pool/main/m/musl/musl_1.2.5.orig.tar.gz \
+                     http://archive.ubuntu.com/ubuntu/pool/universe/m/musl/musl_1.2.5.orig.tar.gz \
+                     https://musl.libc.org/releases/musl-1.2.5.tar.gz; do
+              curl -fsSL --connect-timeout 20 --retry 3 -o downloads/musl-1.2.5.tar.gz "$u" && break
+            done
+            echo "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4  downloads/musl-1.2.5.tar.gz" | sha256sum -c
+            printf '{"musl-1.2.5":{"source_type":"archive","filename":"musl-1.2.5.tar.gz","move_path":null,"lock_as":1,"hash":"%s"}}' \
+              "$(sha1sum downloads/musl-1.2.5.tar.gz | cut -d' ' -f1)" > downloads/.lock.json
+          fi
           ./spc doctor --auto-fix
       - name: Download sources
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # Everything from source: the pre-built SQLite lacks
         # SQLITE_ENABLE_COLUMN_METADATA and fails spc's own sqlite3 check.
-        run: ./spc download --with-php=${{ matrix.php }} --for-extensions="$EXTENSIONS" --for-libs="$GD_LIBS" --retry=3
+        # spc takes x.y and looks up the patch itself, but php.net's lookup
+        # lags its releases. Give it the exact source the plan chose.
+        run: |
+          full=${{ matrix.php }}
+          ./spc download --with-php=${full%.*} --custom-url="php-src:https://www.php.net/distributions/php-$full.tar.xz" \
+            --for-extensions="$EXTENSIONS" --for-libs="$GD_LIBS" --retry=3
       - name: Build cli + fpm
         # GD with JPEG, WebP and FreeType: uploads, thumbnails, PDFs and
         # image packages (Intervention, Spatie Media Library) need them.
