@@ -162,6 +162,15 @@
       </div>
     </template>
 
+    <!-- Newer patch of an installed LaraMonster PHP (security and bug fixes) -->
+    <template x-for="p in phpUpdates()" :key="'patch' + p.version">
+      <div class="alert" style="margin-bottom:16px;align-items:center" x-show="page === 'dashboard'">
+        <svg class="i"><use href="#i-download"/></svg>
+        <div class="grow"><b x-text="'PHP ' + phpUpdate(p).full + ' is available'"></b> — you have <span x-text="p.full"></span>. Patch releases bring security and bug fixes; your sites and php.ini stay as they are.</div>
+        <button class="btn btn-sm" :disabled="jobBusy('Install PHP ' + p.version)" @click="installPHP(p.version)" x-text="jobBusy('Install PHP ' + p.version) ? 'Updating…' : 'Update to ' + phpUpdate(p).full"></button>
+      </div>
+    </template>
+
     <!-- ============ DASHBOARD ============ -->
     <section x-show="page === 'dashboard'">
       <div class="card hero" style="margin-bottom:16px">
@@ -692,6 +701,7 @@
                 <span class="badge badge-blue" x-show="p.managed">LaraMonster</span>
                 <span class="badge" x-show="!p.managed">System</span>
                 <span class="badge badge-orange" x-show="s.pools.includes(p.version)"><i class="dot on"></i> serving</span>
+                <span class="badge badge-blue" x-show="phpUpdate(p)" x-text="phpUpdate(p)?.full + ' available'"></span>
               </div>
               <div class="small muted mono ellipsis" x-text="p.fpm"></div>
               <div class="small muted" x-text="sitesOn(p.version) + ' site(s)'"></div>
@@ -699,6 +709,7 @@
             </div>
             <div class="actions">
               <button class="btn btn-sm" x-show="p.managed && p.exts?.length && !['intl', 'mbregex', 'gdjpeg'].every(e => p.exts.includes(e))" :disabled="jobBusy('Install PHP ' + p.version)" @click="installPHP(p.version)">Update build</button>
+              <button class="btn btn-sm" x-show="phpUpdate(p) && !(p.exts?.length && !['intl', 'mbregex', 'gdjpeg'].every(e => p.exts.includes(e)))" :disabled="jobBusy('Install PHP ' + p.version)" @click="installPHP(p.version)" x-text="'Update to ' + phpUpdate(p)?.full"></button>
               <button class="btn btn-sm btn-ghost" @click="openIni(p.version)"><svg class="i"><use href="#i-cog"/></svg> Settings</button>
               <button class="btn btn-sm btn-ghost" @click="openIni(p.version, 'extensions')"><svg class="i"><use href="#i-box"/></svg> Extensions</button>
               <button class="btn btn-sm btn-ghost" x-show="p.version !== s.default_php" @click="setDefault(p.version)">Make default</button>
@@ -719,14 +730,14 @@
           <template x-for="r in available" :key="r.version">
             <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;box-shadow:none">
               <div class="php-chip" x-text="r.version"></div>
-              <div><b style="color:var(--title)" x-text="'PHP ' + r.full"></b><div class="small muted" x-text="r.installed ? 'Installed' : 'Not installed'"></div></div>
+              <div><b style="color:var(--title)" x-text="'PHP ' + r.full"></b><div class="small muted" x-text="!r.installed ? 'Not installed' : (phpUpdate((s.php || []).find(p => p.managed && p.version === r.version)) ? 'Update available' : 'Installed')"></div></div>
               <div class="inline-prog" x-show="jobFor('Install PHP ' + r.version)" role="status">
                 <div class="inline-prog-head"><span class="ellipsis" x-text="jobStep(jobFor('Install PHP ' + r.version)) || 'Installing'"></span><b x-text="jobPct(jobFor('Install PHP ' + r.version))"></b></div>
                 <div class="bar" :class="{ indet: (jobFor('Install PHP ' + r.version)?.progress ?? -1) < 0 }"><i :style="'width:' + Math.max(4, (jobFor('Install PHP ' + r.version)?.progress || 0) * 100) + '%'"></i></div>
                 <div class="inline-prog-meta"><span class="ellipsis" x-text="jobSizes(jobFor('Install PHP ' + r.version))"></span><span x-text="jobSpeed(jobFor('Install PHP ' + r.version))"></span></div>
               </div>
               <button class="btn btn-sm" x-show="!r.installed && !jobBusy('Install PHP ' + r.version)" @click="installPHP(r.version)"><svg class="i"><use href="#i-download"/></svg> Install</button>
-              <button class="btn btn-sm btn-ghost" x-show="r.installed && !jobBusy('Install PHP ' + r.version)" @click="installPHP(r.version)">Reinstall</button>
+              <button class="btn btn-sm btn-ghost" x-show="r.installed && !jobBusy('Install PHP ' + r.version)" @click="installPHP(r.version)" x-text="phpUpdate((s.php || []).find(p => p.managed && p.version === r.version)) ? 'Update' : 'Reinstall'"></button>
             </div>
           </template>
         </div>

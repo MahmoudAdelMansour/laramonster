@@ -1,5 +1,8 @@
-# Builds the PHP that LaraMonster installs on Linux and macOS (Actions → PHP
-# builds → Run workflow). static-php.dev's ready-made "common" builds lack
+# Builds the PHP that LaraMonster installs on Linux and macOS. It runs by
+# itself every day: the plan job asks php.net which versions are supported
+# and their newest patch, and builds only what the php-builds release lacks
+# (a new minor like 8.6 or a new patch like 8.5.14). Old patches are removed
+# once every platform has the new one. Run it by hand to rebuild a version. static-php.dev's ready-made "common" builds lack
 # intl (Filament and many packages need it) and its "bulk" builds lack
 # pdo_sqlite, so we build our own with static-php-cli: the common extensions
 # plus intl and sodium. Files keep static-php.dev's names and go to the
@@ -9,11 +12,17 @@
 name: PHP builds
 
 on:
+  schedule:
+    - cron: '23 3 * * *' # daily; php.net releases land on Thursdays
   workflow_dispatch:
     inputs:
       versions:
-        description: PHP versions (JSON list)
-        default: '["8.2", "8.3", "8.4", "8.5"]'
+        description: 'Rebuild these, e.g. ["8.6"] or ["8.5.14"]. Empty = whatever php.net released that is not built yet'
+        default: ''
+
+concurrency:
+  group: php-builds
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -26,11 +35,47 @@ env:
   SPC: https://dl.static-php.dev/static-php-cli/spc-bin/nightly
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      versions: ${{ steps.plan.outputs.versions }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          WANT: ${{ inputs.versions }}
+        shell: python3 {0}
+        run: |
+          import json, os, subprocess, urllib.request
+          PLATFORMS = ["linux-x86_64", "linux-aarch64", "macos-aarch64", "macos-x86_64"]
+          # Supported versions and their newest patch: {"8.5": "8.5.14", ...}
+          with urllib.request.urlopen("https://www.php.net/releases/active.php", timeout=60) as r:
+              latest = {minor: v["version"] for major in json.load(r).values() for minor, v in major.items()}
+          print("php.net:", latest)
+          want = json.loads(os.environ.get("WANT") or "null")
+          if want:  # by hand: a minor means its newest patch
+              out = [latest.get(v, v) if v.count(".") == 1 else v for v in want]
+          else:
+              try:
+                  rel = json.loads(subprocess.check_output(["gh", "release", "view", "php-builds", "--json", "assets"]))
+                  have = {a["name"] for a in rel["assets"]}
+              except subprocess.CalledProcessError:
+                  have = set()
+              out = [full for full in latest.values()
+                     if any(f"php-{full}-{k}-{p}.tar.gz" not in have for k in ("cli", "fpm") for p in PLATFORMS)]
+          out.sort(key=lambda v: [int(x) for x in v.split(".")])
+          print("to build:", out)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"versions={json.dumps(out)}\n")
+
   build:
+    needs: plan
+    if: ${{ needs.plan.outputs.versions != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        php: ${{ fromJSON(inputs.versions) }}
+        php: ${{ fromJSON(needs.plan.outputs.versions) }}
         target:
           - { runner: ubuntu-24.04, platform: linux-x86_64, spc: spc-linux-x86_64 }
           - { runner: ubuntu-24.04-arm, platform: linux-aarch64, spc: spc-linux-aarch64 }
@@ -77,8 +122,8 @@ jobs:
           path: out/
 
   publish:
-    needs: build
-    if: ${{ !cancelled() }}
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.outputs.versions != '[]' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -91,4 +136,32 @@ jobs:
           ls -l out
           gh release view php-builds >/dev/null 2>&1 || gh release create php-builds --prerelease --title "PHP builds" \
             --notes "PHP for LaraMonster on Linux and macOS: static-php-cli builds with intl and sodium. Installed by LaraMonster; not meant for direct download."
-          gh release upload php-builds out/*.tar.gz --clobber
+          shopt -s nullglob
+          files=(out/*.tar.gz)
+          [ ${#files[@]} -gt 0 ] && gh release upload php-builds "${files[@]}" --clobber
+      - name: Remove replaced patches
+        # Per version and platform: once the newest patch has both cli and
+        # fpm, older patches go. A platform whose new build failed keeps its
+        # old one, so nobody loses a version.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: python3 {0}
+        run: |
+          import json, re, subprocess
+          names = [a["name"] for a in json.loads(subprocess.check_output(["gh", "release", "view", "php-builds", "--json", "assets"]))["assets"]]
+          pat = re.compile(r"^php-(\d+\.\d+)\.(\d+)-(cli|fpm)-(.+)\.tar\.gz$")
+          groups = {}
+          for n in names:
+              if m := pat.match(n):
+                  groups.setdefault((m[1], m[4]), {}).setdefault(int(m[2]), {})[m[3]] = n
+          for (minor, platform), patches in groups.items():
+              complete = [p for p, f in patches.items() if "cli" in f and "fpm" in f]
+              if not complete:
+                  continue
+              newest = max(complete)
+              for p, files in patches.items():
+                  if p < newest:
+                      for n in files.values():
+                          print("removing", n)
+                          subprocess.run(["gh", "release", "delete-asset", "php-builds", n, "-y"], check=True)

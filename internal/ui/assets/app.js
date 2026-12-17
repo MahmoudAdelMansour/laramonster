@@ -214,6 +214,9 @@ document.addEventListener('alpine:init', () => {
       const checkUpdate = () => api('GET', '/update').then(u => { this.update = u; if (u.available) this.updateFound(); }).catch(() => {});
       setTimeout(checkUpdate, 4000);
       setInterval(checkUpdate, 6 * 3600 * 1000);
+      // Newer PHP patches (8.4.20 → 8.4.29) show up on the dashboard and PHP page.
+      setTimeout(() => this.loadAvailable(true), 6000);
+      setInterval(() => this.loadAvailable(true), 6 * 3600 * 1000);
       this.nav = [
         { id: 'dashboard', label: 'Dashboard', icon: 'home', count: () => null },
         { id: 'sites', label: 'Sites', icon: 'globe', count: () => this.s?.sites.length ?? null },
@@ -720,6 +723,15 @@ document.addEventListener('alpine:init', () => {
       catch (e) { this.availableError = 'Couldn’t load versions: ' + e.message; }
       finally { this.availableLoading = false; }
     },
+    // The newer release of an installed LaraMonster PHP, or undefined.
+    phpUpdate(p) {
+      if (!p?.managed) return;
+      const r = this.available.find(r => r.version === p.version);
+      const num = v => (v || '').split('.').map(Number);
+      const [a, b] = [num(r?.full), num(p.full)];
+      return r && (a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) > 0 ? r : undefined;
+    },
+    phpUpdates() { return (this.s?.php || []).filter(p => this.phpUpdate(p)); },
     installVCRedist() { this.act(api('POST', '/php/vcredist'), 'Downloading the Visual C++ runtime… Windows will ask for permission.'); },
     installPHP(version) { this.act(api('POST', '/php/install', { version }), 'Installing PHP ' + version + '…'); },
     async uninstallPHP(version) {
