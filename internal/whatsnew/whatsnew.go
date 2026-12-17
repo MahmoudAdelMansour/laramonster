@@ -37,6 +37,20 @@ type Release struct {
 // Releases, newest first.
 var Releases = []Release{
 	{
+		Version: "0.2.5",
+		Date:    "2026-12-17",
+		Title:   "New PHP versions, by themselves",
+		Summary: "New PHP releases, like PHP 8.6 and every security patch, now show up in LaraMonster on their own, and you can update an installed version in one click.",
+		Items: []Item{
+			{Kind: "new", Icon: "download", Title: "PHP patch updates",
+				Text:  "When a newer patch of a PHP version you have comes out (say 8.4.29 for 8.4.20), the dashboard and the PHP page offer \"Update to 8.4.29\". Your sites and php.ini stay as they are.",
+				Where: []string{"PHP", "Installed"}, Page: "php"},
+			{Kind: "improved", Icon: "code", Title: "New PHP versions arrive on their own",
+				Text:  "LaraMonster's PHP builds for Linux and macOS now follow php.net every day, so new versions and security fixes appear under Available downloads without waiting for an app update.",
+				Where: []string{"PHP", "Available downloads"}, Page: "php"},
+		},
+	},
+	{
 		Version: "0.2.4",
 		Date:    "2026-10-23",
 		Title:   "Quieter and simpler on Windows",
