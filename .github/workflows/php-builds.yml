@@ -79,7 +79,7 @@ jobs:
         target:
           - { runner: ubuntu-24.04, platform: linux-x86_64, spc: spc-linux-x86_64 }
           - { runner: ubuntu-24.04-arm, platform: linux-aarch64, spc: spc-linux-aarch64 }
-          - { runner: macos-14, platform: macos-aarch64, spc: spc-macos-aarch64 }
+          - { runner: macos-15, platform: macos-aarch64, spc: spc-macos-aarch64 }
           - { runner: macos-15-intel, platform: macos-x86_64, spc: spc-macos-x86_64 }
     runs-on: ${{ matrix.target.runner }}
     timeout-minutes: 120
